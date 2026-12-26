@@ -22,7 +22,7 @@ class WaveNetLoader
 public:
     WaveNetLoader(var jsonFile);
     WaveNetLoader(var jsonFile, File configFile);
-    float levelAdjust;
+    float levelAdjust = 0.0f;
     int numChannels;
     int inputChannels;
     int outputChannels;

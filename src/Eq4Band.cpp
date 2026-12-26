@@ -2,75 +2,69 @@
   ==============================================================================
 
   Eq4Band
-  
+
   ==============================================================================
 */
 
 #include "Eq4Band.h"
 
-Eq4Band::Eq4Band()
+float Eq4Band::OnePole::process(float input)
 {
-    setParameters(0.0, 0.0, 0.0, 0.0);
+    // The constant keeps the filter out of the denormal range in silence
+    state = gain * input + decay * state + 1.0e-29f;
+    return state;
 }
 
-void Eq4Band::process (const float* inData, float* outData,
-                                    MidiBuffer& midiMessages, 
-                                    const int numSamples, 
-                                    const int numInputChannels,
-                                    const int sampleRate)
+void Eq4Band::OnePole::setCutoff(double frequency, int sampleRate)
 {
-    // Reset params if new sampleRate detected
-    if (srate != sampleRate) {
-        srate = sampleRate;
-        resetSampleRate();
-    }
-    for (int sample = 0; sample < numSamples; ++sample) {
-        spl0 = inData[sample];
-        s0 = spl0;
-        low0 = (tmplMID = a0MID * s0 - b1MID * tmplMID + cDenorm);
-        spl0 = (tmplLOW = a0LOW * low0 - b1LOW * tmplLOW + cDenorm);
-        lowS0 = low0 - spl0;
-        hi0 = s0 - low0;
-        midS0 = (tmplHI = a0HI * hi0 - b1HI * tmplHI + cDenorm);
-        highS0 = hi0 - midS0;
-        spl0 = (spl0 * lVol + lowS0 * lmVol + midS0 * hmVol + highS0 * hVol);// * outVol;
-   
-        outData[sample] = spl0;
-    }
+    const float pi = 3.1415926f;
+    decay = (float) std::exp(-2.0 * pi * frequency / sampleRate);
+    gain = (float) (1.0 - decay);
+}
+
+void Eq4Band::setSampleRate(int newSampleRate)
+{
+    currentSampleRate = newSampleRate;
+    split200.setCutoff(200.0, newSampleRate);
+    split2000.setCutoff(2000.0, newSampleRate);
+    split5000.setCutoff(5000.0, newSampleRate);
 }
 
 void Eq4Band::setParameters(float bass_slider, float mid_slider, float treble_slider, float presence_slider)
 {
-    lVol = exp(bass_slider / cAmpDB);
-    lmVol = exp(mid_slider / cAmpDB);
-    hmVol = exp(treble_slider / cAmpDB);
-    hVol = exp(presence_slider / cAmpDB);
-    outVol = exp(0.0 / cAmpDB);
+    const float newDecibels[4] = { bass_slider, mid_slider, treble_slider, presence_slider };
+    const float decibelsPerNeper = 8.65617025f; // what this equaliser has always used, 20 / ln(10) is 8.6859
 
-    xHI = exp(-2.0 * pi * treble_frequency / srate);
-    a0HI = 1.0 - xHI;
-    b1HI = -xHI;
-
-    xMID = exp(-2.0 * pi * mid_frequency / srate);
-    a0MID = 1.0 - xMID;
-    b1MID = -xMID;
-
-    xLOW = exp(-2.0 * pi * bass_frequency / srate);
-    a0LOW = 1.0 - xLOW;
-    b1LOW = -xLOW;
+    for (int band = 0; band < 4; ++band)
+    {
+        if (newDecibels[band] != decibels[band])
+        {
+            decibels[band] = newDecibels[band];
+            gains[band] = std::exp(newDecibels[band] / decibelsPerNeper);
+        }
+    }
 }
 
-void Eq4Band::resetSampleRate()
+void Eq4Band::process (const float* inData, float* outData,
+                       MidiBuffer& /*midiMessages*/,
+                       const int numSamples,
+                       const int /*numInputChannels*/,
+                       const int sampleRate)
 {
-    xHI = exp(-2.0 * pi * treble_frequency / srate);
-    a0HI = 1.0 - xHI;
-    b1HI = -xHI;
+    if (sampleRate != currentSampleRate)
+        setSampleRate(sampleRate);
 
-    xMID = exp(-2.0 * pi * mid_frequency / srate);
-    a0MID = 1.0 - xMID;
-    b1MID = -xMID;
+    for (int i = 0; i < numSamples; ++i)
+    {
+        const float input = inData[i];
+        const float below2000 = split2000.process(input);
+        const float above2000 = input - below2000;
+        const float bass = split200.process(below2000);
+        const float treble = split5000.process(above2000);
 
-    xLOW = exp(-2.0 * pi * bass_frequency / srate);
-    a0LOW = 1.0 - xLOW;
-    b1LOW = -xLOW;
+        outData[i] = bass * gains[0]
+                     + (below2000 - bass) * gains[1]
+                     + treble * gains[2]
+                     + (above2000 - treble) * gains[3];
+    }
 }

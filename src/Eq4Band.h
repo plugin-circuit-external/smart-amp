@@ -3,6 +3,9 @@
 
   Eq4Band
 
+  Splits the signal at 200, 2000 and 5000 Hz with one-pole filters and adds
+  the four bands again, each with its own gain.
+
   ==============================================================================
 */
 
@@ -16,53 +19,24 @@
 class Eq4Band
 {
 public:
-    Eq4Band();
     void process (const float* inData, float* outData, MidiBuffer& midiMessages, const int numSamples, const int numInputChannels, const int sampleRate);
+
+    /** In decibels. Cheap when nothing has changed. */
     void setParameters(float bass_slider, float mid_slider, float treble_slider, float presence_slider);
-    void resetSampleRate();
 
 private:
-    // Tone Knob related variables
-    float cDenorm = 10e-30;
-    float cAmpDB = 8.65617025;
+    struct OnePole
+    {
+        float process(float input);
+        void setCutoff(double frequency, int sampleRate);
 
-    int bass_frequency = 200;
-    int mid_frequency = 2000;
-    int treble_frequency = 5000;
-    //int presence_frequency = 5500;
+        float decay = 0.0f, gain = 1.0f, state = 0.0f;
+    };
 
-    int srate = 44100;  // Set default
+    void setSampleRate(int newSampleRate);
 
-    float pi = 3.1415926;
-
-    float outVol;
-    float xHI = 0.0;//
-    float a0HI = 0.0;//
-    float b1HI = 0.0;
-    float xMID = 0.0;
-    float a0MID = 0.0;
-    float b1MID = 0.0;
-    float xLOW = 0.0;
-    float a0LOW = 0.0;
-    float b1LOW = 0.0;
-
-    float lVol = 0.0;
-    float lmVol = 0.0;
-    float hmVol = 0.0;
-    float hVol = 0.0;
-
-    float s0 = 0.0;
-    float low0 = 0.0;
-    float tmplMID = 0.0;
-    float spl0 = 0.0;
-    float hi0 = 0.0;
-    float midS0 = 0.0;
-    float highS0 = 0.0;
-    float tmplHI = 0.0;
-    float lowS0 = 0.0;
-    float tmplLOW = 0.0;
-
-
-    //==============================================================================
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Eq4Band)
+    int currentSampleRate = 0;
+    OnePole split200, split2000, split5000;
+    float decibels[4] = { 0.0f, 0.0f, 0.0f, 0.0f }; // bass, mid, treble, presence
+    float gains[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 };

@@ -9,7 +9,9 @@
 */
 
 #include "PluginProcessor.h"
-#include "PluginEditor.h"
+#if ! SMARTAMP_HEADLESS // the plugin without its editor
+ #include "PluginEditor.h"
+#endif
 
 //==============================================================================
 WaveNetVaAudioProcessor::WaveNetVaAudioProcessor()
@@ -188,10 +190,16 @@ void WaveNetVaAudioProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuff
     auto presenceValue = static_cast<float> (presenceParam->load());
     auto masterValue = static_cast<float> (masterParam->load());
 
+    // Here and not only in the editor: automation and saved sounds need no open editor
+    if (playing_lead == 0)
+        set_ampEQ (cleanBassParam->load(), cleanMidParam->load(), cleanTrebleParam->load(), presenceValue);
+    else
+        set_ampEQ (leadBassParam->load(), leadMidParam->load(), leadTrebleParam->load(), presenceValue);
+
     // Amp =============================================================================
     if (amp_state == 1) {
 
-        if (amp_lead == 0) {// if clean channel eq/gain
+        if (playing_lead == 0) {// if clean channel eq/gain
             buffer.applyGain(cleanGainValue * 8.0);
         }
         else {// else lead channel eq/gain
@@ -220,12 +228,20 @@ void WaveNetVaAudioProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuff
 //==============================================================================
 bool WaveNetVaAudioProcessor::hasEditor() const
 {
-    return true; // (change this to false if you choose to not supply an editor)
+   #if SMARTAMP_HEADLESS
+    return false;
+   #else
+    return true;
+   #endif
 }
 
 AudioProcessorEditor* WaveNetVaAudioProcessor::createEditor()
 {
+   #if SMARTAMP_HEADLESS
+    return nullptr;
+   #else
     return new WaveNetVaAudioProcessorEditor (*this);
+   #endif
 }
 
 //==============================================================================
@@ -252,11 +268,23 @@ void WaveNetVaAudioProcessor::setStateInformation (const void* data, int sizeInB
     {
         if (xmlState->hasTagName (treeState.state.getType()))
         {
+            // A value that is no number would stay in the filters: such a parameter gets its default
+            for (auto* parameter = xmlState->getFirstChildElement(); parameter != nullptr;)
+            {
+                auto* next = parameter->getNextElement();
+                if (! std::isfinite ((float) parameter->getDoubleAttribute ("value")))
+                    xmlState->removeChildElement (parameter, true);
+                parameter = next;
+            }
             treeState.replaceState (juce::ValueTree::fromXml (*xmlState));
             amp_state = xmlState->getBoolAttribute ("amp_state");
             amp_lead = xmlState->getBoolAttribute ("amp_lead");
+            if (amp_lead != playing_lead)
+                loadConfigAmp();
+           #if ! SMARTAMP_HEADLESS
             if (auto* editor = dynamic_cast<WaveNetVaAudioProcessorEditor*> (getActiveEditor()))
                 editor->resetImages();
+           #endif
         }
     }
 }
@@ -264,35 +292,17 @@ void WaveNetVaAudioProcessor::setStateInformation (const void* data, int sizeInB
 
 void WaveNetVaAudioProcessor::loadConfigAmp() 
 {
-    // Load Second Wavenet
+    // Everything that takes time happens in a new network, while the old one may still be playing
+    WaveNetLoader loader(amp_lead == 1 ? BinaryData::bluej_fullD_p0153_json : BinaryData::bluej_clean_p0088_json);
+    WaveNet newWaveNet(1, 1, 1, 1, "linear", { 1 });
+    newWaveNet.prepareToPlay(getBlockSize());
+    newWaveNet.setParams(loader.inputChannels, loader.outputChannels, loader.numChannels, loader.filterWidth, loader.activation,
+        loader.dilations, loader.levelAdjust);
+    loader.loadVariables(newWaveNet);
+
     this->suspendProcessing(true);
-    
-    if (amp_lead == 1) { // if lead on 
-        WaveNetLoader loader2(BinaryData::bluej_fullD_p0153_json);
-        float levelAdjust = loader2.levelAdjust;
-        int numChannels2 = loader2.numChannels;
-        int inputChannels2 = loader2.inputChannels;
-        int outputChannels2 = loader2.outputChannels;
-        int filterWidth2 = loader2.filterWidth;
-        std::vector<int> dilations2 = loader2.dilations;
-        std::string activation2 = loader2.activation;
-        waveNet.setParams(inputChannels2, outputChannels2, numChannels2, filterWidth2, activation2,
-            dilations2, levelAdjust);
-        loader2.loadVariables(waveNet);
-    } else { // else if clean on
-        WaveNetLoader loader2(BinaryData::bluej_clean_p0088_json);
-        float levelAdjust = loader2.levelAdjust;
-        int numChannels2 = loader2.numChannels;
-        int inputChannels2 = loader2.inputChannels;
-        int outputChannels2 = loader2.outputChannels;
-        int filterWidth2 = loader2.filterWidth;
-        std::vector<int> dilations2 = loader2.dilations;
-        std::string activation2 = loader2.activation;
-        waveNet.setParams(inputChannels2, outputChannels2, numChannels2, filterWidth2, activation2,
-            dilations2, levelAdjust);
-        loader2.loadVariables(waveNet);
-    }
-    
+    std::swap(waveNet, newWaveNet);
+    playing_lead = amp_lead;
     this->suspendProcessing(false);
 }
 

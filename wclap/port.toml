@@ -1,0 +1,28 @@
+title = "SmartAmp"
+description = "Guitar amplifier with a clean and a lead channel, played by neural networks"
+authors = ["Keith Bloemer (GuitarML)"]
+license = "Apache-2.0"
+
+[upstream]
+repository = "https://github.com/GuitarML/SmartGuitarAmp"
+commit = "e36331078028fd5119e270ae1ec9cd10f521dcd4"
+changes = "Built for WebAssembly, with the editor as a separate web module. The equaliser and the drawing of the knobs are written anew."
+
+[[component]]
+name = "WaveNetVA"
+license = "Apache-2.0"
+url = "https://github.com/damskaggep/WaveNetVA"
+copyright = ["Eero-Pekka Damskägg"]
+note = "the neural network's code, in src: Activations, Convolution, ConvolutionLayer, ConvolutionStack, WaveNet and WaveNetLoader"
+paths = ["src/WaveNet.cpp"]
+notice = ["LICENSE.txt"]
+
+[[component]]
+name = "SmartAmp's pictures"
+kind = "artwork"
+license = "Apache-2.0"
+url = "https://github.com/GuitarML/SmartGuitarAmp"
+copyright = ["GuitarML"]
+note = "the amplifier, knobs, switches and lights, published by the author as part of the plugin"
+paths = ["resources"]
+notice = ["LICENSE.txt"]
