@@ -24,6 +24,8 @@ public:
     /** In decibels. Cheap when nothing has changed. */
     void setParameters(float bass_slider, float mid_slider, float treble_slider, float presence_slider);
 
+    void reset() { split200.state = split2000.state = split5000.state = 0.0f; }
+
 private:
     struct OnePole
     {

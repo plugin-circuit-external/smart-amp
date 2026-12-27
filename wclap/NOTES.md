@@ -25,6 +25,8 @@ a little different at other rates.
 - `Eq4Band` is written anew. The original's is based on 4BandEQ by Michael Gruhn, whose terms are no free licence. The same three
   filters and gains, and the same samples.
 - `myLookAndFeel`, which draws the knobs, is written anew: it named another author and no licence.
+- Input samples that are no numbers become 0, and the rest is limited to +40 dBFS. In the original one such sample silenced the plugin for good.
+  A reset clears networks and equaliser.
 - With `SMARTAMP_HEADLESS` there is no editor: `module.wasm` plays, `ui.wasm` holds a second processor that is only edited and shown.
 
 Eigen's SSE code runs on WebAssembly's 128 bit SIMD through Emscripten's headers.

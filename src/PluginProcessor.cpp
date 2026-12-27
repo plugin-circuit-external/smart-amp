@@ -143,6 +143,19 @@ void WaveNetVaAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBl
     // Use this method as the place to do any pre-playback
     // initialisation that you need..
     waveNet.prepareToPlay(samplesPerBlock);
+    reset();
+}
+
+void WaveNetVaAudioProcessor::reset()
+{
+    // Not at once: a model may be on its way in from the message thread
+    needsReset = true;
+}
+
+void WaveNetVaAudioProcessor::clearAll()
+{
+    waveNet.reset();
+    eq4band.reset();
 }
 
 void WaveNetVaAudioProcessor::releaseResources()
@@ -179,8 +192,19 @@ void WaveNetVaAudioProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuff
 {
     ScopedNoDenormals noDenormals;
 
+    if (needsReset.exchange(false))
+        clearAll();
+
     // Setup Audio Data
     const int numSamples = buffer.getNumSamples();
+
+    // What is no number becomes 0, and more than +40 dBFS is no signal either: it would ring for seconds
+    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+    {
+        auto* input = buffer.getWritePointer(ch);
+        for (int i = 0; i < numSamples; ++i)
+            input[i] = std::isfinite(input[i]) ? jlimit(-100.0f, 100.0f, input[i]) : 0.0f;
+    }
     const int numInputChannels = getTotalNumInputChannels();
     const int sampleRate = getSampleRate();
 
@@ -223,6 +247,16 @@ void WaveNetVaAudioProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuff
     
     for (int ch = 1; ch < buffer.getNumChannels(); ++ch)
         buffer.copyFrom(ch, 0, buffer, 0, 0, buffer.getNumSamples());
+
+    // An output that is no number would stay in the filters and networks for good
+    float sum = 0.0f;
+    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+        for (int i = 0; i < numSamples; ++i)
+            sum += std::abs(buffer.getSample(ch, i));
+    if (! std::isfinite(sum)) {
+        buffer.clear();
+        clearAll();
+    }
 }
 
 //==============================================================================
